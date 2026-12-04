@@ -18,6 +18,7 @@
 //! ```
 
 mod device;
+mod diagnostics;
 mod error;
 mod hid;
 mod protocol;
@@ -26,6 +27,7 @@ mod status;
 mod uvc;
 
 pub use device::ElgatoDevice;
+pub use diagnostics::diagnose_capture;
 pub use error::ElgatoError;
 pub use settings::{
     AudioInput, CustomEdidMode, DeviceModel, EdidRangePolicy,

@@ -56,7 +56,7 @@ sudo pacman -S libusb
 
 ```bash
 # Clone the repository
-git clone https://github.com/13bm/elgato4k-linux.git
+git clone https://github.com/Scaptiq/elgato4k-linux.git
 cd elgato4k-linux
 
 # Build release binary
@@ -66,24 +66,25 @@ cargo build --release
 sudo cp target/release/elgato4k-linux /usr/local/bin/
 ```
 
-### Note on 10Gbps Mode (PID 009b)
+### Full-bandwidth 4K X capture
 
-If your 4K X is in 10Gbps mode (PID `009b`) and your kernel doesn't recognize it, the simplest fix is to switch to 5Gbps mode:
+Start with `elgato4k-linux --diagnose` on the Linux capture host. This reads
+negotiated USB speed from sysfs and lists V4L2 formats (with `v4l-utils` installed),
+without detaching the video driver. A product ID alone does not prove link speed.
 
-```bash
-sudo elgato4k-linux --usb-speed 5g
-```
+For full bandwidth, use a 10Gbps port/cable and a kernel containing the upstream
+`USB_QUIRK_NO_BOS` fix for `0fd9:009b` (commit `2740ac33c87b`). Then close capture
+applications and run `sudo elgato4k-linux --usb-speed 10g` as a separate command.
+After re-enumeration, run `--diagnose` again and check for `10000 Mbps`.
 
-This changes the device to PID `009c` which works on all kernels. 5Gbps is sufficient for most capture scenarios.
+**Correction:** the previously recommended `usbcore.quirks=0fd9:009b:o` does not
+activate `USB_QUIRK_NO_BOS`; `o` selects `USB_QUIRK_HUB_SLOW_RESET`. Upgrade to a
+kernel with the fix, or have the fix backported. A boot parameter cannot add the
+missing kernel implementation. 5Gbps is a reduced-bandwidth fallback.
 
-If you specifically need 10Gbps mode, you can apply the `USB_QUIRK_NO_BOS` kernel quirk ([submitted upstream](https://lore.kernel.org/linux-usb/20251207090220.14807-1-johannes.bruederl@gmail.com/) by Reddit user [birdayz](https://reddit.com/u/birdayz)) as a boot parameter:
-
-```bash
-# Add to GRUB_CMDLINE_LINUX in /etc/default/grub:
-usbcore.quirks=0fd9:009b:o
-```
-
-Then run `sudo update-grub` and reboot.
+See [the capture guide](docs/CAPTURE.md) for kernel references, format selection,
+OBS setup and an actual streaming test. This utility configures the card; it does
+not replace the Linux UVC driver or implement a recording engine.
 
 ## Usage
 
@@ -269,7 +270,7 @@ Switch to the analog/line-in audio input instead of HDMI embedded audio.
 ```bash
 sudo elgato4k-linux --usb-speed 10g
 ```
-Enables 10Gbps SuperSpeed+ mode for higher bandwidth capture. Requires a USB 3.2 Gen 2 port and may require the kernel quirk (see installation section).
+Enables 10Gbps SuperSpeed+ mode for higher bandwidth capture. Requires a USB 3.2 Gen 2 port and requires a kernel that can enumerate the card at 10Gbps (see installation section).
 
 ## Known Limitations
 
@@ -310,10 +311,10 @@ sudo elgato4k-linux --hdr-map on
 The tool briefly detaches the kernel driver to send commands, which may cause a momentary interruption in video capture software. The driver is immediately reattached after commands are sent.
 
 ### 10Gbps mode not working
-- Easiest fix: switch to 5Gbps with `sudo elgato4k-linux --usb-speed 5g` (sufficient for most use cases)
-- If you need 10Gbps: ensure your USB port supports USB 3.2 Gen 2
-- Apply the kernel quirk if your kernel doesn't recognize PID `009b` (see installation section)
-- Verify with `lsusb` that the device shows PID `009b`
+- Run `elgato4k-linux --diagnose` on the capture host.
+- Check the negotiated speed, a 10Gbps-capable port/cable, and kernel USB logs.
+- Use a kernel containing the `USB_QUIRK_NO_BOS` fix for the 4K X.
+- Follow [the capture guide](docs/CAPTURE.md); switching to 5Gbps reduces available modes.
 
 ## Acknowledgments
 

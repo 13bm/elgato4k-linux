@@ -43,6 +43,7 @@ fn print_usage() {
     println!("USAGE:");
     println!("    sudo elgato4k-linux [OPTIONS]\n");
     println!("OPTIONS:");
+    println!("    --diagnose                  Inspect USB link and V4L2 formats without detaching drivers");
     println!("    --status                    Read current device settings");
     println!("    --firmware-version          Read firmware version\n");
     println!("    --hdmi-range <VALUE>        Set HDMI color range");
@@ -121,6 +122,7 @@ fn check_for_update() {
 }
 
 /// Extract version from `"tag_name":"vX.Y.Z"` in a JSON response body.
+#[cfg(any(feature = "update-check", test))]
 fn extract_tag_name(json: &str) -> Option<String> {
     let marker = "\"tag_name\":\"";
     let start = json.find(marker)? + marker.len();
@@ -130,6 +132,7 @@ fn extract_tag_name(json: &str) -> Option<String> {
 }
 
 /// Compare semver strings: is `latest` newer than `current`?
+#[cfg(any(feature = "update-check", test))]
 fn is_newer(latest: &str, current: &str) -> bool {
     let parse = |v: &str| -> Vec<u32> {
         v.split('.').filter_map(|s| s.parse().ok()).collect()
@@ -144,6 +147,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     if args.len() < 2 || args.iter().any(|a| a == "--help" || a == "-h") {
         print_usage();
+        return Ok(());
+    }
+
+    // Speed changes invalidate the USB handle; do not silently skip other
+    // options or send subsequent settings to the disconnected device.
+    if args.iter().any(|a| a == "--usb-speed") && args.len() != 3 {
+        return Err("--usb-speed must be used alone; apply other settings before switching speed".into());
+    }
+    if args.iter().any(|a| a == "--diagnose") {
+        if args.len() != 2 {
+            return Err("--diagnose must be used alone".into());
+        }
+        diagnose_capture()?;
         return Ok(());
     }
 
