@@ -63,6 +63,12 @@ For native HDR, both the input format and the application's entire recording
 pipeline must support 10-bit HDR; `--hdr-map on` converts HDR to SDR instead.
 Do not change EDID/color range indiscriminately to increase bandwidth.
 
+For a black capture with working passthrough, check whether the source uses
+Display Stream Compression (DSC): 4K X cannot capture DSC signals. Select a
+source timing that does not require DSC. EDID passthrough can advertise display
+modes that are unsuitable for capture; use a compatible input timing and check
+the manufacturer's input/capture matrix.
+
 ## 4. Verify real streaming
 
 Replace `/dev/videoN` with a capture node from diagnostics. Close OBS first.
