@@ -129,7 +129,31 @@ fn inspect_sysfs(root: &Path) -> io::Result<Report> {
     if !found {
         writeln!(report.text, "No enumerated 4K X found. Check power/cable and journalctl -k -b for USB enumeration failures.").unwrap();
     }
-    writeln!(report.text, "\nFor 10g enumeration hangs, use a kernel containing upstream commit 2740ac33c87b (USB_QUIRK_NO_BOS for 0fd9:009b). The boot flag usbcore.quirks=0fd9:009b:o is NOT this fix.\nSee docs/CAPTURE.md for format selection and capture verification.").unwrap();
+    if let Some(nodrop) = attribute(&root.join("module/uvcvideo/parameters"), "nodrop") {
+        if nodrop == "1" {
+            writeln!(
+                report.text,
+                "\nWarning: uvcvideo nodrop=1 is active. Incomplete/error-flagged startup frames are forwarded to OBS/V4L2 and can break MJPEG decoding. Test with: echo 0 | sudo tee /sys/module/uvcvideo/parameters/nodrop"
+            )
+            .unwrap();
+        } else {
+            writeln!(report.text, "\nuvcvideo nodrop={nodrop}").unwrap();
+        }
+    }
+    if let Some(vendor) = attribute(&root.join("class/dmi/id"), "sys_vendor")
+        && (vendor.contains("VMware") || vendor.contains("QEMU") || vendor.contains("VirtualBox"))
+    {
+        writeln!(
+            report.text,
+            "Hypervisor detected ({vendor}): USB passthrough proxies limit bulk throughput (e.g. VMware ~530 MiB/s < 712 MiB/s needed for 4K60 NV12) and may reorder concurrent URBs."
+        )
+        .unwrap();
+    }
+    writeln!(
+        report.text,
+        "\nNote: Linux uvcvideo allocates 5x16 KiB bulk URBs (80 KiB in flight) for 0fd9:009b, which bottlenecks high-bandwidth uncompressed modes. Use `sudo elgato4k-linux --capture --format nv12 --size 3840x2160 --fps 60` to benchmark or `--v4l2-out /dev/video10` with v4l2loopback.\nFor 10g enumeration hangs, use a kernel containing upstream commit 2740ac33c87b (USB_QUIRK_NO_BOS for 0fd9:009b). The boot flag usbcore.quirks=0fd9:009b:o is NOT this fix.\nSee docs/CAPTURE.md for format selection and capture verification."
+    )
+    .unwrap();
     report.video_nodes.sort();
     Ok(report)
 }
@@ -183,6 +207,13 @@ mod tests {
                 .text
                 .contains("No enumerated 4K X")
         );
+        fs::create_dir_all(root.join("module/uvcvideo/parameters")).unwrap();
+        fs::write(root.join("module/uvcvideo/parameters/nodrop"), "1\n").unwrap();
+        fs::create_dir_all(root.join("class/dmi/id")).unwrap();
+        fs::write(root.join("class/dmi/id/sys_vendor"), "VMware, Inc.\n").unwrap();
+        let diag = inspect_sysfs(&root).unwrap().text;
+        assert!(diag.contains("nodrop=1 is active"));
+        assert!(diag.contains("Hypervisor detected (VMware, Inc.)"));
         fs::remove_dir_all(root).unwrap();
     }
 }

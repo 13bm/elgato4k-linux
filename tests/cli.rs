@@ -89,3 +89,17 @@ fn diagnostics_rejects_writes_before_usb_access() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("--diagnose must be used alone"));
 }
+
+#[test]
+fn capture_rejects_incompatible_flags_before_usb_access() {
+    let out = run(&["--capture", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--capture cannot be combined"));
+
+    let out = run(&["--capture", "--v4l2-out", "/dev/video10", "--raw-out", "-"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("mutually exclusive"));
+
+    let out = run(&["--capture", "--size", "not-a-size"]);
+    assert!(!out.status.success());
+}

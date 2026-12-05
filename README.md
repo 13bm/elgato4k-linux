@@ -83,8 +83,9 @@ kernel with the fix, or have the fix backported. A boot parameter cannot add the
 missing kernel implementation. 5Gbps is a reduced-bandwidth fallback.
 
 See [the capture guide](docs/CAPTURE.md) for kernel references, format selection,
-OBS setup and an actual streaming test. This utility configures the card; it does
-not replace the Linux UVC driver or implement a recording engine.
+OBS setup, `uvcvideo` `nodrop=0` guidance, and the high-throughput `--capture`
+engine (which uses large async bulk URBs to bypass `uvcvideo`'s 5x16 KiB URB
+bottleneck and can bridge directly into `v4l2loopback` for OBS).
 
 ## Usage
 
@@ -120,6 +121,13 @@ sudo elgato4k-linux --status
 
 # Read firmware version
 sudo elgato4k-linux --firmware-version
+
+# Benchmark high-throughput bulk capture (bypasses uvcvideo 5x16 KiB URB limit)
+sudo elgato4k-linux --capture --format nv12 --size 3840x2160 --fps 60 --duration 5
+
+# Bridge full-bandwidth capture into v4l2loopback for OBS Studio
+sudo modprobe v4l2loopback video_nr=10 card_label="Elgato 4K X" exclusive_caps=1
+sudo elgato4k-linux --capture --format nv12 --size 2560x1440 --fps 60 --v4l2-out /dev/video10
 ```
 
 ### Command Reference

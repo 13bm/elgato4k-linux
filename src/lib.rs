@@ -17,6 +17,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod capture;
 mod device;
 mod diagnostics;
 mod error;
@@ -26,6 +27,9 @@ mod settings;
 mod status;
 mod uvc;
 
+pub use capture::{
+    CaptureFormat, CaptureOptions, CaptureOutput, UvcFrameAssembler, UvcVideoMode, run_capture,
+};
 pub use device::ElgatoDevice;
 pub use diagnostics::diagnose_capture;
 pub use error::ElgatoError;

@@ -44,6 +44,12 @@ fn print_usage() {
     println!("    sudo elgato4k-linux [OPTIONS]\n");
     println!("OPTIONS:");
     println!("    --diagnose                  Inspect USB link and V4L2 formats without detaching drivers");
+    println!("    --capture                   High-throughput USB bulk capture/bridge (4K X only)");
+    println!("                                Options: --format <nv12|mjpg|yuyv|yu12|bgr3|p010>");
+    println!("                                         --size <WxH> --fps <N>");
+    println!("                                         --v4l2-out <DEV> | --raw-out <PATH|->");
+    println!("                                         --duration <SECS> --frames <N>");
+    println!("                                         --urb-count <N> --urb-size <BYTES>");
     println!("    --status                    Read current device settings");
     println!("    --firmware-version          Read firmware version\n");
     println!("    --hdmi-range <VALUE>        Set HDMI color range");
@@ -142,6 +148,138 @@ fn is_newer(latest: &str, current: &str) -> bool {
     l > c
 }
 
+fn parse_size(value: &str) -> Result<(u16, u16), Box<dyn std::error::Error>> {
+    let (w, h) = value
+        .split_once('x')
+        .or_else(|| value.split_once('X'))
+        .ok_or_else(|| CliError::InvalidArgument {
+            arg: "--size",
+            value: value.to_string(),
+            valid: "<WIDTH>x<HEIGHT> (e.g. 3840x2160)",
+        })?;
+    let width: u16 = w.parse().map_err(|_| CliError::InvalidArgument {
+        arg: "--size",
+        value: value.to_string(),
+        valid: "<WIDTH>x<HEIGHT> (e.g. 3840x2160)",
+    })?;
+    let height: u16 = h.parse().map_err(|_| CliError::InvalidArgument {
+        arg: "--size",
+        value: value.to_string(),
+        valid: "<WIDTH>x<HEIGHT> (e.g. 3840x2160)",
+    })?;
+    Ok((width, height))
+}
+
+fn parse_capture_options(args: &[String]) -> Result<CaptureOptions, Box<dyn std::error::Error>> {
+    let mut opts = CaptureOptions::default();
+    let mut has_output = false;
+    let mut duration_explicit = false;
+    let mut i = 1;
+
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--capture" {
+            i += 1;
+            continue;
+        }
+        if i + 1 >= args.len() {
+            return Err(CliError::MissingArgumentValue(arg.to_string()).into());
+        }
+        let val = &args[i + 1];
+        match arg {
+            "--format" => {
+                opts.format = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--format",
+                    value: val.clone(),
+                    valid: CaptureFormat::VALID_VALUES,
+                })?;
+            }
+            "--size" => {
+                let (w, h) = parse_size(val)?;
+                opts.width = w;
+                opts.height = h;
+            }
+            "--fps" => {
+                opts.fps = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--fps",
+                    value: val.clone(),
+                    valid: "positive integer (e.g. 30, 60, 120, 144)",
+                })?;
+            }
+            "--v4l2-out" => {
+                if has_output {
+                    return Err("--v4l2-out and --raw-out are mutually exclusive".into());
+                }
+                opts.output = CaptureOutput::V4l2Loopback(val.clone());
+                has_output = true;
+            }
+            "--raw-out" => {
+                if has_output {
+                    return Err("--v4l2-out and --raw-out are mutually exclusive".into());
+                }
+                opts.output = CaptureOutput::RawFile(val.clone());
+                has_output = true;
+            }
+            "--duration" => {
+                let secs: f64 = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--duration",
+                    value: val.clone(),
+                    valid: "positive number of seconds",
+                })?;
+                if !secs.is_finite() || secs <= 0.0 {
+                    return Err(CliError::InvalidArgument {
+                        arg: "--duration",
+                        value: val.clone(),
+                        valid: "positive number of seconds",
+                    }
+                    .into());
+                }
+                opts.duration = Some(std::time::Duration::from_secs_f64(secs));
+                duration_explicit = true;
+            }
+            "--frames" => {
+                let count: u64 = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--frames",
+                    value: val.clone(),
+                    valid: "positive integer",
+                })?;
+                if count == 0 {
+                    return Err(CliError::InvalidArgument {
+                        arg: "--frames",
+                        value: val.clone(),
+                        valid: "positive integer",
+                    }
+                    .into());
+                }
+                opts.max_frames = Some(count);
+            }
+            "--urb-count" => {
+                opts.urb_count = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--urb-count",
+                    value: val.clone(),
+                    valid: "positive integer (default: 16)",
+                })?;
+            }
+            "--urb-size" => {
+                opts.urb_size = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--urb-size",
+                    value: val.clone(),
+                    valid: "byte count >= 16384 (default: 262144)",
+                })?;
+            }
+            _ => {
+                return Err(format!("--capture cannot be combined with '{arg}'").into());
+            }
+        }
+        i += 2;
+    }
+
+    if (has_output || opts.max_frames.is_some()) && !duration_explicit {
+        opts.duration = None;
+    }
+    Ok(opts)
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
 
@@ -160,6 +298,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err("--diagnose must be used alone".into());
         }
         diagnose_capture()?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--capture") {
+        let opts = parse_capture_options(&args)?;
+        run_capture(&opts)?;
         return Ok(());
     }
 
