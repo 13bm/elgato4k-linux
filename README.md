@@ -56,7 +56,7 @@ sudo pacman -S libusb
 
 ```bash
 # Clone the repository
-git clone https://github.com/Scaptiq/elgato4k-linux.git
+git clone https://github.com/13bm/elgato4k-linux.git
 cd elgato4k-linux
 
 # Build release binary
@@ -129,7 +129,7 @@ sudo elgato4k-linux --firmware-version
 sudo elgato4k-linux --capture --format nv12 --size 3840x2160 --fps 60 --duration 5
 
 # Bridge full-bandwidth capture into v4l2loopback for OBS Studio
-sudo modprobe v4l2loopback video_nr=10 card_label="Elgato 4K X" exclusive_caps=1
+sudo modprobe v4l2loopback video_nr=10 card_label="Elgato 4K X (Bridge)" exclusive_caps=1
 sudo elgato4k-linux --capture --format nv12 --size 2560x1440 --fps 60 --v4l2-out /dev/video10
 ```
 

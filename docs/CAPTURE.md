@@ -102,7 +102,7 @@ sudo elgato4k-linux --capture --format nv12 --size 3840x2160 --fps 30 --duration
 sudo elgato4k-linux --capture --format mjpg --size 3840x2160 --fps 120 --duration 5
 
 # Bridge to OBS Studio via v4l2loopback
-sudo modprobe v4l2loopback video_nr=10 card_label="Elgato 4K X" exclusive_caps=1
+sudo modprobe v4l2loopback video_nr=10 card_label="Elgato 4K X (Bridge)" exclusive_caps=1
 sudo elgato4k-linux --capture --format nv12 --size 2560x1440 --fps 60 --v4l2-out /dev/video10
 
 # Or pipe raw frames to FFmpeg / mpv
