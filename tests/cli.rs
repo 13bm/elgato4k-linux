@@ -69,3 +69,61 @@ fn missing_value_exits_nonzero() {
     let out = run(&["--hdr-map"]);
     assert!(!out.status.success());
 }
+
+#[test]
+fn speed_switch_rejects_combined_settings_before_usb_access() {
+    for args in [
+        vec!["--usb-speed", "10g", "--hdr-map", "on"],
+        vec!["--status", "--usb-speed", "10g"],
+        vec!["--hdr-map", "on", "--usb-speed", "5g"],
+    ] {
+        let out = run(&args);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--usb-speed must be used alone"));
+    }
+}
+
+#[test]
+fn diagnostics_rejects_writes_before_usb_access() {
+    let out = run(&["--diagnose", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--diagnose must be used alone"));
+}
+
+#[test]
+fn capture_rejects_incompatible_flags_before_usb_access() {
+    let out = run(&["--capture", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--capture cannot be combined"));
+
+    let out = run(&["--capture", "--v4l2-out", "/dev/video10", "--raw-out", "-"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("mutually exclusive"));
+
+    let out = run(&["--capture", "--size", "not-a-size"]);
+    assert!(!out.status.success());
+}
+
+#[test]
+fn install_uninstall_and_daemon_validate_args_before_usb_access() {
+    let out = run(&["--help"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("--install"));
+    assert!(stdout.contains("--daemon"));
+
+    let out = run(&["--install", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--install must be used alone"));
+
+    let out = run(&["--uninstall", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--uninstall must be used alone"));
+
+    let out = run(&["--daemon", "--hdr-map", "on"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--daemon cannot be combined"));
+
+    let out = run(&["--daemon", "--config"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--config"));
+}

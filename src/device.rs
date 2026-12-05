@@ -23,6 +23,7 @@ pub struct ElgatoDevice {
     pub(crate) handle: DeviceHandle<Context>,
     pub(crate) model: DeviceModel,
     pub(crate) pid: u16,
+    kernel_driver_was_active: bool,
 }
 
 impl ElgatoDevice {
@@ -46,9 +47,14 @@ impl ElgatoDevice {
             handle.detach_kernel_driver(interface_num as u8)?;
         }
 
-        handle.claim_interface(interface_num as u8)?;
+        if let Err(error) = handle.claim_interface(interface_num as u8) {
+            if kernel_driver_was_active {
+                let _ = handle.attach_kernel_driver(interface_num as u8);
+            }
+            return Err(error.into());
+        }
 
-        Ok(Self { handle, model, pid })
+        Ok(Self { handle, model, pid, kernel_driver_was_active })
     }
 
     /// The device model (4K X or 4K S).
@@ -194,6 +200,8 @@ impl Drop for ElgatoDevice {
         let _ = self.handle.release_interface(interface_num as u8);
 
         // Best-effort reattach — will fail on platforms without kernel drivers
-        let _ = self.handle.attach_kernel_driver(interface_num as u8);
+        if self.kernel_driver_was_active {
+            let _ = self.handle.attach_kernel_driver(interface_num as u8);
+        }
     }
 }

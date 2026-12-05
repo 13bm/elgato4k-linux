@@ -114,7 +114,7 @@ impl fmt::Display for DeviceStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "Firmware version: {}", self.firmware_version)?;
         if let Some(v) = &self.usb_speed {
-            writeln!(f, "USB speed: {}", v)?;
+            writeln!(f, "USB mode (from PID, not measured link speed): {}", v)?;
         }
         if let Some(v) = &self.hdmi_color_range {
             writeln!(f, "HDMI color range: {}", v)?;
