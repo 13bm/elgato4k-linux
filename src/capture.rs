@@ -444,6 +444,7 @@ pub struct CaptureOptions {
     pub max_frames: Option<u64>,
     pub urb_count: usize,
     pub urb_size: usize,
+    pub quiet: bool,
 }
 
 impl Default for CaptureOptions {
@@ -458,6 +459,7 @@ impl Default for CaptureOptions {
             max_frames: None,
             urb_count: DEFAULT_URB_COUNT,
             urb_size: DEFAULT_URB_SIZE,
+            quiet: false,
         }
     }
 }
@@ -498,7 +500,7 @@ pub fn build_v4l2_output_format(
 }
 
 #[cfg(target_os = "linux")]
-mod platform {
+pub(crate) mod platform {
     use super::*;
     use std::os::fd::AsRawFd;
 
@@ -515,17 +517,17 @@ mod platform {
     const VIDIOC_S_PARM: std::os::raw::c_ulong = 0xc0cc_5616;
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+    static HANDLERS_INSTALLED: std::sync::Once = std::sync::Once::new();
 
     extern "C" fn handle_sig(_sig: c_int) {
         STOP_REQUESTED.store(true, Ordering::Relaxed);
     }
 
     pub fn install_signal_handlers() {
-        STOP_REQUESTED.store(false, Ordering::Relaxed);
-        unsafe {
+        HANDLERS_INSTALLED.call_once(|| unsafe {
             signal(2, handle_sig as *const () as usize); // SIGINT
             signal(15, handle_sig as *const () as usize); // SIGTERM
-        }
+        });
     }
 
     pub fn stop_requested() -> bool {
@@ -559,7 +561,7 @@ mod platform {
 }
 
 #[cfg(not(target_os = "linux"))]
-mod platform {
+pub(crate) mod platform {
     use super::*;
 
     pub fn install_signal_handlers() {}
@@ -585,16 +587,16 @@ mod platform {
 // USB device discovery, VS negotiation, and async bulk transfer pool
 // ---------------------------------------------------------------------------
 
-struct VideoStreamInfo {
-    device: Device<Context>,
-    pid: u16,
-    num_interfaces: u8,
-    vs_interface: u8,
-    bulk_endpoint: u8,
-    modes: Vec<UvcVideoMode>,
+pub(crate) struct VideoStreamInfo {
+    pub(crate) device: Device<Context>,
+    pub(crate) pid: u16,
+    pub(crate) num_interfaces: u8,
+    pub(crate) vs_interface: u8,
+    pub(crate) bulk_endpoint: u8,
+    pub(crate) modes: Vec<UvcVideoMode>,
 }
 
-fn find_4kx_video_stream(context: &Context) -> Result<VideoStreamInfo, ElgatoError> {
+pub(crate) fn find_4kx_video_stream(context: &Context) -> Result<VideoStreamInfo, ElgatoError> {
     for device in context.devices()?.iter() {
         let Ok(desc) = device.device_descriptor() else {
             continue;
@@ -669,6 +671,11 @@ impl StreamHandle {
         if let Err(err) = handle.claim_interface(info.vs_interface) {
             for &idx in &detached_interfaces {
                 let _ = handle.attach_kernel_driver(idx);
+            }
+            if err == rusb::Error::Busy {
+                return Err(ElgatoError::UvcTransfer(
+                    "4K X streaming interface is busy (stop OBS, other capture apps, or `sudo systemctl stop elgato4k-capture`)".into(),
+                ));
             }
             return Err(err.into());
         }
@@ -1127,22 +1134,24 @@ pub fn run_capture(opts: &CaptureOptions) -> Result<(), Box<dyn std::error::Erro
 
         let report_dt = last_report.elapsed().as_secs_f64();
         if report_dt >= 1.0 {
-            let cur_frames = emitted_shared.load(Ordering::Relaxed);
-            let cur_bytes = transfer_ctx.raw_bytes;
-            let fps = (cur_frames - last_frames) as f64 / report_dt;
-            let mibs = ((cur_bytes - last_bytes) as f64 / (1024.0 * 1024.0)) / report_dt;
-            eprintln!(
-                "  {:.1} fps | {:.1} MiB/s | emitted={} dropped={} uvc_err={} usb_err={}",
-                fps,
-                mibs,
-                cur_frames,
-                dropped_shared.load(Ordering::Relaxed),
-                uvc_err_shared.load(Ordering::Relaxed),
-                transfer_ctx.usb_errors,
-            );
+            if !opts.quiet {
+                let cur_frames = emitted_shared.load(Ordering::Relaxed);
+                let cur_bytes = transfer_ctx.raw_bytes;
+                let fps = (cur_frames - last_frames) as f64 / report_dt;
+                let mibs = ((cur_bytes - last_bytes) as f64 / (1024.0 * 1024.0)) / report_dt;
+                eprintln!(
+                    "  {:.1} fps | {:.1} MiB/s | emitted={} dropped={} uvc_err={} usb_err={}",
+                    fps,
+                    mibs,
+                    cur_frames,
+                    dropped_shared.load(Ordering::Relaxed),
+                    uvc_err_shared.load(Ordering::Relaxed),
+                    transfer_ctx.usb_errors,
+                );
+                last_frames = cur_frames;
+                last_bytes = cur_bytes;
+            }
             last_report = Instant::now();
-            last_frames = cur_frames;
-            last_bytes = cur_bytes;
         }
     }
 

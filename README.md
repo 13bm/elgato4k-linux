@@ -62,9 +62,12 @@ cd elgato4k-linux
 # Build release binary
 cargo build --release
 
-# Install system-wide (optional)
+# Install system-wide and enable automatic plug-and-play capture bridge (4K X)
 sudo cp target/release/elgato4k-linux /usr/local/bin/
+sudo elgato4k-linux --install
 ```
+
+> `--install` configures `udev`, `uvcvideo nodrop=0`, `v4l2loopback` (`/dev/video10` labeled `Elgato 4K X (Bridge)`), `/etc/elgato4k/capture.conf`, and `elgato4k-capture.service` so OBS works automatically on boot and hotplug (requires `v4l2loopback-dkms` installed). Remove with `sudo elgato4k-linux --uninstall`.
 
 ### Full-bandwidth 4K X capture
 

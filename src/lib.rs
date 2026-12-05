@@ -18,6 +18,7 @@
 //! ```
 
 mod capture;
+mod daemon;
 mod device;
 mod diagnostics;
 mod error;
@@ -29,6 +30,9 @@ mod uvc;
 
 pub use capture::{
     CaptureFormat, CaptureOptions, CaptureOutput, UvcFrameAssembler, UvcVideoMode, run_capture,
+};
+pub use daemon::{
+    DaemonConfig, install_plug_and_play, parse_size_pair, run_daemon, uninstall_plug_and_play,
 };
 pub use device::ElgatoDevice;
 pub use diagnostics::diagnose_capture;

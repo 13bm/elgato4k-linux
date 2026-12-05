@@ -65,6 +65,32 @@ struct Report {
     video_nodes: Vec<String>,
 }
 
+pub(crate) fn detect_hypervisor(sys_root: &Path) -> Option<String> {
+    let vendor = attribute(&sys_root.join("class/dmi/id"), "sys_vendor")?;
+    if vendor.contains("VMware") || vendor.contains("QEMU") || vendor.contains("VirtualBox") {
+        Some(vendor)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn read_4kx_link_speed_mbps(sys_root: &Path) -> Option<u32> {
+    let devices = fs::read_dir(sys_root.join("bus/usb/devices")).ok()?;
+    for entry in devices.flatten() {
+        let path = entry.path();
+        if attribute(&path, "idVendor").as_deref() != Some("0fd9") {
+            continue;
+        }
+        let pid = attribute(&path, "idProduct").unwrap_or_default();
+        if matches!(pid.as_str(), "009b" | "009c" | "009d")
+            && let Some(speed) = attribute(&path, "speed").and_then(|s| s.parse::<u32>().ok())
+        {
+            return Some(speed);
+        }
+    }
+    None
+}
+
 fn inspect_sysfs(root: &Path) -> io::Result<Report> {
     use std::fmt::Write;
     let mut report = Report {
@@ -140,9 +166,7 @@ fn inspect_sysfs(root: &Path) -> io::Result<Report> {
             writeln!(report.text, "\nuvcvideo nodrop={nodrop}").unwrap();
         }
     }
-    if let Some(vendor) = attribute(&root.join("class/dmi/id"), "sys_vendor")
-        && (vendor.contains("VMware") || vendor.contains("QEMU") || vendor.contains("VirtualBox"))
-    {
+    if let Some(vendor) = detect_hypervisor(root) {
         writeln!(
             report.text,
             "Hypervisor detected ({vendor}): USB passthrough proxies limit bulk throughput (e.g. VMware ~530 MiB/s < 712 MiB/s needed for 4K60 NV12) and may reorder concurrent URBs."

@@ -73,7 +73,28 @@ the manufacturer's input/capture matrix.
 
 The 4K X (`0fd9:009b`) streams over a USB 3.2 Bulk IN endpoint (`0x82`) and reports `dwMaxPayloadTransferSize = 16384`. Linux's `uvcvideo` driver allocates only 5 URB buffers of 16 KiB (`80 KiB` in flight), which chokes high-bandwidth modes (`1440p60 NV12`, `4K30/4K60 NV12`, `4K30 P010`) whenever host/controller or VM latency rises, overflowing the card's FIFO (`ERR` bit `0x40`) and wedging the endpoint.
 
-`elgato4k-linux --capture` streams directly from `EP 0x82` with large async Bulk URBs (default `16 x 256 KiB` = `4 MiB` in flight), strips 12-byte UVC headers, drops error-flagged/incomplete startup frames, and resets the USB configuration cleanly on exit without triggering a bus reset:
+`elgato4k-linux --capture` streams directly from `EP 0x82` with large async Bulk URBs (default `16 x 256 KiB` = `4 MiB` in flight), strips 12-byte UVC headers, drops error-flagged/incomplete startup frames, and resets the USB configuration cleanly on exit without triggering a bus reset.
+
+### Plug-and-Play installation (`systemd` + `udev` + `v4l2loopback`)
+
+Install `v4l2loopback-dkms` (and kernel headers if required by your distribution), then run `--install` once:
+
+```bash
+# Arch / CachyOS
+sudo pacman -S v4l2loopback-dkms linux-headers
+sudo elgato4k-linux --install
+```
+
+This sets up:
+- `/etc/modprobe.d/elgato4k.conf` (`options uvcvideo nodrop=0` and `options v4l2loopback video_nr=10 card_label="Elgato 4K X (Bridge)" exclusive_caps=1`)
+- `/etc/modules-load.d/elgato4k.conf` (`v4l2loopback` loaded on boot)
+- `/etc/udev/rules.d/99-elgato4k.rules` (non-root USB permissions + hotplug trigger)
+- `/etc/elgato4k/capture.conf` (`FORMAT=auto`, `SIZE=auto`, `FPS=auto` — picks `4K60 NV12` on bare-metal 10Gbps, `1440p60 NV12` in 10Gbps VMs, `1080p60 NV12` on 5Gbps)
+- `/etc/systemd/system/elgato4k-capture.service` (auto-starts `elgato4k-linux --daemon`, reconnects automatically across unplug/replug)
+
+In OBS Studio, select **Video Capture Device (V4L2)** -> **Elgato 4K X (Bridge)** (`/dev/video10`). To override the resolution/format (for example `4K120 MJPG`), edit `/etc/elgato4k/capture.conf` and run `sudo systemctl restart elgato4k-capture`. Remove everything anytime with `sudo elgato4k-linux --uninstall`.
+
+### Manual `--capture` CLI usage
 
 ```bash
 # Verify sustained bandwidth & complete frames without disk I/O

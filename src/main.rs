@@ -50,6 +50,12 @@ fn print_usage() {
     println!("                                         --v4l2-out <DEV> | --raw-out <PATH|->");
     println!("                                         --duration <SECS> --frames <N>");
     println!("                                         --urb-count <N> --urb-size <BYTES>");
+    println!("    --daemon                    Plug-and-play hotplug bridge to v4l2loopback (4K X)");
+    println!("                                Options: --config <PATH> (default: /etc/elgato4k/capture.conf)");
+    println!("                                         --format <auto|...> --size <auto|WxH> --fps <auto|N>");
+    println!("                                         --v4l2-out <auto|DEV> --urb-count <N> --urb-size <BYTES>");
+    println!("    --install                   Install udev, modprobe, v4l2loopback, and systemd auto-bridge");
+    println!("    --uninstall                 Remove plug-and-play service, udev, and modprobe rules");
     println!("    --status                    Read current device settings");
     println!("    --firmware-version          Read firmware version\n");
     println!("    --hdmi-range <VALUE>        Set HDMI color range");
@@ -280,6 +286,96 @@ fn parse_capture_options(args: &[String]) -> Result<CaptureOptions, Box<dyn std:
     Ok(opts)
 }
 
+fn parse_daemon_args(
+    args: &[String],
+) -> Result<(Option<std::path::PathBuf>, DaemonConfig), Box<dyn std::error::Error>> {
+    let mut config_path: Option<std::path::PathBuf> = None;
+    let mut overrides = DaemonConfig::default();
+    let mut i = 1;
+
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--daemon" {
+            i += 1;
+            continue;
+        }
+        if i + 1 >= args.len() {
+            return Err(CliError::MissingArgumentValue(arg.to_string()).into());
+        }
+        let val = &args[i + 1];
+        match arg {
+            "--config" => {
+                config_path = Some(std::path::PathBuf::from(val));
+            }
+            "--format" => {
+                overrides.format = if val.eq_ignore_ascii_case("auto") {
+                    None
+                } else {
+                    Some(val.parse().map_err(|_| CliError::InvalidArgument {
+                        arg: "--format",
+                        value: val.clone(),
+                        valid: CaptureFormat::VALID_VALUES,
+                    })?)
+                };
+            }
+            "--size" => {
+                overrides.size = if val.eq_ignore_ascii_case("auto") {
+                    None
+                } else {
+                    Some(parse_size(val)?)
+                };
+            }
+            "--fps" => {
+                overrides.fps = if val.eq_ignore_ascii_case("auto") {
+                    None
+                } else {
+                    let fps: u32 = val.parse().map_err(|_| CliError::InvalidArgument {
+                        arg: "--fps",
+                        value: val.clone(),
+                        valid: "auto or positive integer (e.g. 30, 60, 120, 144)",
+                    })?;
+                    if fps == 0 {
+                        return Err(CliError::InvalidArgument {
+                            arg: "--fps",
+                            value: val.clone(),
+                            valid: "auto or positive integer (e.g. 30, 60, 120, 144)",
+                        }
+                        .into());
+                    }
+                    Some(fps)
+                };
+            }
+            "--v4l2-out" => {
+                overrides.v4l2_out = if val.eq_ignore_ascii_case("auto") {
+                    None
+                } else {
+                    Some(val.clone())
+                };
+            }
+            "--urb-count" => {
+                overrides.urb_count = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--urb-count",
+                    value: val.clone(),
+                    valid: "positive integer (default: 16)",
+                })?;
+            }
+            "--urb-size" => {
+                overrides.urb_size = val.parse().map_err(|_| CliError::InvalidArgument {
+                    arg: "--urb-size",
+                    value: val.clone(),
+                    valid: "byte count >= 16384 (default: 262144)",
+                })?;
+            }
+            _ => {
+                return Err(format!("--daemon cannot be combined with '{arg}'").into());
+            }
+        }
+        i += 2;
+    }
+
+    Ok((config_path, overrides))
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
 
@@ -298,6 +394,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err("--diagnose must be used alone".into());
         }
         diagnose_capture()?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--install") {
+        if args.len() != 2 {
+            return Err("--install must be used alone".into());
+        }
+        install_plug_and_play()?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--uninstall") {
+        if args.len() != 2 {
+            return Err("--uninstall must be used alone".into());
+        }
+        uninstall_plug_and_play()?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--daemon") {
+        let (config_path, overrides) = parse_daemon_args(&args)?;
+        run_daemon(config_path.as_deref(), &overrides)?;
         return Ok(());
     }
     if args.iter().any(|a| a == "--capture") {
